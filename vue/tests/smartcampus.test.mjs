@@ -32,7 +32,11 @@ test('the rendered portal, sidebar and all six real routes share one module regi
       assert.equal(matched.meta.moduleId, module.id)
       html = await renderPage()
       assert.match(html, new RegExp(`<h1[^>]*>${module.name}</h1>`))
-      if (module.id === 'M4') {
+      if (module.id === 'M2') {
+        assert.equal(module.status, 'Available')
+        assert.match(html, /Find courses/)
+        assert.doesNotMatch(html, /This service is being prepared/)
+      } else if (module.id === 'M4') {
         assert.equal(module.status, 'Available')
         assert.match(html, /My fault reports/)
         assert.match(html, /New report/)

@@ -12,7 +12,7 @@ export const campusModules = [
   {
     id: 'M2', name: 'Course Recommendations', group: 'Learning', path: '/courses', icon: Reading,
     description: 'Explore courses that fit your interests, goals and completed studies.',
-    status: 'Under development', component: () => import('../views/modules/CourseModule.vue'),
+    status: 'Available', component: () => import('../views/modules/CourseModule.vue'),
   },
   {
     id: 'M3', name: 'Room Booking', group: 'Facilities', path: '/bookings', icon: Calendar,
