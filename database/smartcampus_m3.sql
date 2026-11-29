@@ -1,4 +1,11 @@
 -- M3: Additive room-booking schema. Apply to the database used by the backend.
+-- Seed demo rooms only when this script creates the room table. Repeated
+-- startup must preserve customized, disabled and deliberately removed rooms.
+SET @m3_new_room_table = (
+  SELECT COUNT(*) = 0 FROM information_schema.TABLES
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'campus_room'
+);
+
 CREATE TABLE IF NOT EXISTS campus_room (
   room_id BIGINT NOT NULL AUTO_INCREMENT,
   room_code VARCHAR(30) NOT NULL,
@@ -32,8 +39,10 @@ CREATE TABLE IF NOT EXISTS room_booking (
   CONSTRAINT ck_room_booking_status CHECK (status IN ('BOOKED', 'CANCELLED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-INSERT INTO campus_room (room_code, room_name, capacity) VALUES
-('LIB-101', 'Library Study Room 101', 6),
-('LIB-102', 'Library Study Room 102', 8),
-('ENG-201', 'Engineering Room 201', 12)
-ON DUPLICATE KEY UPDATE room_name = VALUES(room_name), capacity = VALUES(capacity), active = 1;
+INSERT INTO campus_room (room_code, room_name, capacity)
+SELECT room_code, room_name, capacity FROM (
+  SELECT 'LIB-101' AS room_code, 'Library Study Room 101' AS room_name, 6 AS capacity
+  UNION ALL SELECT 'LIB-102', 'Library Study Room 102', 8
+  UNION ALL SELECT 'ENG-201', 'Engineering Room 201', 12
+) seed_rooms
+WHERE @m3_new_room_table = 1;

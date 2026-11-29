@@ -43,7 +43,7 @@
 
 Redis、统一用户表、共享附件、审批历史、业务通知，以及 Java TF-IDF / 余弦相似度检索均属于后续工作，当前启动不需要 Redis 或外部 AI 服务密钥。
 
-M3 使用 `campus_room` 和 `room_booking` 两张新增表，与旧宿舍房间表分开。首次部署 M3 时，在确认目标是本地演示库后运行 `mysql -h 127.0.0.1 -P 3306 -u root -p -D dormitory -e "source database/smartcampus_m3.sql"`；脚本只添加表和三间合成教室，可重复执行，不重建或删除旧表。预约日期使用校园时区 `Asia/Shanghai`，只允许今天至未来 30 天，时段固定为连续一小时的 08:00–09:00 至 21:00–22:00。全部 14 个时段默认在面板内滚动，无需展开；预约、取消及其刷新保留当前教室、日期、时段滚动位置和历史展开状态。所有有效预约始终保留在可滚动列表中，清空按钮只隐藏已取消历史。预约按服务端 Session 派生的角色与账号主键标识 `account_id` 归属，允许不同角色使用同名账号；有效预约占用键仍由 MySQL 唯一约束保护，取消保留历史记录并释放该时段。
+M3 使用 `campus_room` 和 `room_booking` 两张新增表，与旧宿舍房间表分开。后端启动时默认在当前数据源中自动检查、创建 M3 表并升级旧表的 `account_id` 与索引；只在首次新建教室表时添加三间合成教室，不覆盖已有教室设置或预约。SQL 会随后端构建打包，不依赖启动工作目录。预约日期使用校园时区 `Asia/Shanghai`，只允许今天至未来 30 天，时段固定为连续一小时的 08:00–09:00 至 21:00–22:00。全部 14 个时段默认在面板内滚动，无需展开；预约、取消及其刷新保留当前教室、日期、时段滚动位置和历史展开状态。所有有效预约始终保留在可滚动列表中，清空按钮只隐藏已取消历史。预约按服务端 Session 派生的角色与账号主键标识 `account_id` 归属，允许不同角色使用同名账号；有效预约占用键仍由 MySQL 唯一约束保护，取消保留历史记录并释放该时段。
 
 ## 2. 项目结构与请求链路
 
@@ -134,7 +134,7 @@ mysql -h 127.0.0.1 -P 3306 -u root -p -e "SELECT VERSION();"
 
 ### 4.2 选择数据库路径
 
-**已有可用数据库：** 门户本身不要求迁移。若启用 M3 Room Booking，在后端连接的数据库上执行新增表脚本；旧表和账号会保留。
+**已有可用数据库：** 拉取代码后确认后端连接到本机正确数据库，再重启后端。M3 启动初始化器会添加缺失表并升级旧预约归属字段，旧表和账号会保留。Git 同步 SQL 和代码，不会同步任何人的 MySQL 实例；无需提交个人数据库导出文件。
 
 **首次部署 / 独立演示：** 建议新建隔离的 `dormitory_en_demo`，避免影响已有 `dormitory`。在仓库根目录依次执行：
 
@@ -160,18 +160,22 @@ SQL 文件的用途与影响：
 | `database/dormitory_mysql8.sql` | `dormitory` | 原宿舍初始化，包含 DROP TABLE，会重建业务表及权限表 |
 | `database/test_data.sql` | `dormitory` | 原中文测试数据；会删除并重建指定测试记录 |
 | `database/permission_tables.sql` | `dormitory` | DROP / 重建原权限表；当前门户无需为导航单独执行此脚本 |
-| `database/smartcampus_m3.sql` | 当前 `-D` 指定库 | 新增 M3 教室和预约表及三间合成教室；可重复执行，不清除旧记录 |
+| `database/smartcampus_m3.sql` | 当前 `-D` 指定库 | 新增 M3 教室和预约表；仅新建教室表时添加三间合成教室，重复运行保留已有配置及记录 |
 | `database/m3_booking_owner_migration.sql` | 当前 `-D` 指定库 | 已有 M3 预约归属升级；新增账号标识，仅自动绑定归属唯一的旧记录，不删除或取消预约 |
 
 旧初始化脚本内部写有 `USE`，仅在命令行添加 `-D` 不能把它们自动改为另一个数据库。原脚本包含业务数据覆盖操作，保留用于明确需要重建的旧演示环境；不要与隔离演示脚本混用。M3 增量脚本没有内置目标库，按后端实际连接库通过 `-D` 显式选择。
 
-M3 对已有库使用独立的增量脚本，不要重跑旧宿舍初始化脚本。以下命令将 `campus_room`、`room_booking` 和三间合成教室添加到 `dormitory`；切换隔离库时将 `-D` 参数改为实际目标库名。脚本可以重复执行，不删除旧表或预约记录。
+**M3 默认自动升级：** 先停止旧后端，拉取代码并重新构建 / 启动。初始化成功时日志显示 `M3 database schema is ready`。它只处理当前数据源的 M3 表，使用同一 MySQL 连接和数据库级命名锁串行升级；`m3_schema_history` 记录已完成的归属迁移，避免重启后因账号变化重新猜测未绑定记录。初始化失败会阻止后端启动并显示 `M3 database setup failed`，请检查其后的具体 SQL 原因、连接配置及权限。数据库本身及 `student`、`admin`、`dorm_manager` 三张基础账号表必须先存在；全新项目仍需完成上面的基础数据库初始化。
+
+**手工方式 / 数据库账号无 DDL 权限：** 使用有建表权限的账号，在后端实际连接的数据库执行下面两个 M3 脚本，然后配置 `smartcampus.m3.schema.enabled=false`（环境变量 `SMARTCAMPUS_M3_SCHEMA_ENABLED=false`）再启动后端。不要重跑旧宿舍初始化脚本。自动方式需要 `CREATE`、`ALTER`、`INDEX`、`SELECT`、`INSERT`、`UPDATE` 及 `CREATE TEMPORARY TABLES` 权限；关闭自动方式后仍需正常业务查询及写入权限。
+
+以下命令从仓库根目录执行；切换隔离库时将 `-D dormitory` 改为后端实际连接库名。脚本不删除旧表或预约记录，也不覆盖已有教室名称、容量、停用设置或重新添加已删除的演示教室。
 
 ```powershell
 mysql --abort-source-on-error --default-character-set=utf8mb4 -h 127.0.0.1 -P 3306 -u root -p -D dormitory -e "source database/smartcampus_m3.sql"
 ```
 
-已有 M3 数据库升级时，先备份并停止旧后端，再执行以下增量迁移，然后启动更新后的后端；只重跑 `CREATE TABLE IF NOT EXISTS` 不会给已有表增加归属字段。
+手工升级已有 M3 数据库时，先备份并停止旧后端，再执行以下增量迁移；只重跑 `CREATE TABLE IF NOT EXISTS` 不会给已有表增加归属字段。
 
 ```powershell
 mysql --abort-source-on-error --default-character-set=utf8mb4 -h 127.0.0.1 -P 3306 -u root -p -D dormitory -e "source database/m3_booking_owner_migration.sql"

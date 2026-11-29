@@ -1,0 +1,6 @@
+# Context tests for other modules must not migrate a developer's configured DB.
+# M3 integration tests explicitly initialize their own disposable random schema.
+smartcampus:
+  m3:
+    schema:
+      enabled: false
