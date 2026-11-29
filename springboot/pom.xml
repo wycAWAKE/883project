@@ -109,6 +109,20 @@
         </dependency>
     </dependencies>
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <!-- Package the same reviewed SQL used for manual deployment. -->
+            <resource>
+                <directory>${project.basedir}/../database</directory>
+                <targetPath>db/m3</targetPath>
+                <includes>
+                    <include>smartcampus_m3.sql</include>
+                    <include>m3_booking_owner_migration.sql</include>
+                </includes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
