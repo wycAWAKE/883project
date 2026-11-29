@@ -32,19 +32,19 @@ class BookingServiceTest {
     @Test
     void rejectsPastBookingDatesBeforeDatabaseWrite() {
         assertThrows(IllegalArgumentException.class,
-                () -> service.create("student1", 1L, LocalDate.now(ZoneId.of("Asia/Shanghai")).minusDays(1), "09:00-10:00"));
+                () -> service.create("stu:student1", 1L, LocalDate.now(ZoneId.of("Asia/Shanghai")).minusDays(1), "09:00-10:00"));
     }
 
     @Test
     void rejectsDatesBeyondTheThirtyDayWindowBeforeDatabaseRead() {
         assertThrows(IllegalArgumentException.class,
-                () -> service.create("student1", 1L, LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(31), "09:00-10:00"));
+                () -> service.create("stu:student1", 1L, LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(31), "09:00-10:00"));
     }
 
     @Test
     void rejectsArbitraryTimesAndOnlyAcceptsPublishedFixedSlots() {
         assertThrows(IllegalArgumentException.class,
-                () -> service.create("student1", 1L, LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(1), "09:30-10:30"));
+                () -> service.create("stu:student1", 1L, LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(1), "09:30-10:30"));
     }
 
     @Test
@@ -52,19 +52,19 @@ class BookingServiceTest {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         ReflectionTestUtils.setField(service, "jdbc", jdbc);
         when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(1L))).thenReturn(1);
-        when(jdbc.update(anyString(), any(), any(), any(), any())).thenThrow(new DuplicateKeyException("occupied slot"));
+        when(jdbc.update(anyString(), any(), any(), any(), any(), any())).thenThrow(new DuplicateKeyException("occupied slot"));
 
         assertThrows(IllegalArgumentException.class,
-                () -> service.create("student1", 1L, LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(1), "09:00-10:00"));
+                () -> service.create("stu:student1", 1L, LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(1), "09:00-10:00"));
     }
 
     @Test
     void refusesCancellationWhenTheBookingIsNotOwnedOrAlreadyInactive() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         ReflectionTestUtils.setField(service, "jdbc", jdbc);
-        when(jdbc.update(anyString(), eq(12L), eq("student2"))).thenReturn(0);
+        when(jdbc.update(anyString(), eq(12L), eq("stu:student2"))).thenReturn(0);
 
-        assertThrows(IllegalArgumentException.class, () -> service.cancel("student2", 12L));
+        assertThrows(IllegalArgumentException.class, () -> service.cancel("stu:student2", 12L));
     }
 
     @Test
@@ -89,7 +89,7 @@ class BookingServiceTest {
     void campusTimeIsUsedForDateAndElapsedSlotValidation() {
         LocalDate campusToday = LocalDate.now(ZoneId.of("Asia/Shanghai"));
         assertThrows(IllegalArgumentException.class,
-                () -> service.create("student1", 1L, campusToday, "07:00-08:00"));
+                () -> service.create("stu:student1", 1L, campusToday, "07:00-08:00"));
     }
 
     @Test
@@ -99,7 +99,44 @@ class BookingServiceTest {
         when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(1L))).thenReturn(0);
 
         assertThrows(IllegalArgumentException.class,
-                () -> service.create("student1", 1L, LocalDate.now().plusDays(1), "09:00-10:00"));
+                () -> service.create("stu:student1", 1L, LocalDate.now().plusDays(1), "09:00-10:00"));
         verify(jdbc).queryForObject(anyString(), eq(Integer.class), eq(1L));
+    }
+
+    @Test
+    void newBookingsPersistTheRoleQualifiedOwnerAlongsideUsername() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        ReflectionTestUtils.setField(service, "jdbc", jdbc);
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(1L))).thenReturn(1);
+        when(jdbc.update(anyString(), any(), any(), any(), any(), any())).thenReturn(1);
+        when(jdbc.queryForMap(anyString())).thenReturn(java.util.Collections.singletonMap("bookingId", 5L));
+        LocalDate date = LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(1);
+
+        service.create("admin:shared", 1L, date, "09:00-10:00");
+
+        verify(jdbc).update(org.mockito.ArgumentMatchers.contains("account_id, username"),
+                eq(1L), eq("admin:shared"), eq("shared"), eq(date), eq("09:00-10:00"));
+    }
+
+    @Test
+    void mineAndCancelAlwaysScopeBookingsToRoleQualifiedIdentity() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        ReflectionTestUtils.setField(service, "jdbc", jdbc);
+        when(jdbc.queryForList(anyString(), eq("stu:shared"))).thenReturn(java.util.Collections.emptyList());
+        when(jdbc.update(anyString(), eq(12L), eq("stu:shared"))).thenReturn(0);
+
+        service.listMine("stu:shared");
+        verify(jdbc).queryForList(org.mockito.ArgumentMatchers.contains("WHERE b.account_id = ?"), eq("stu:shared"));
+        assertThrows(IllegalArgumentException.class, () -> service.cancel("stu:shared", 12L));
+        verify(jdbc).update(org.mockito.ArgumentMatchers.contains("AND account_id = ?"),
+                eq(12L), eq("stu:shared"));
+        // A same-name administrator has a different persistent owner key.
+        assertThrows(IllegalArgumentException.class, () -> service.cancel("admin:shared", 12L));
+    }
+
+    @Test
+    void rejectsMalformedAccountIdsBeforeQueryingOrWriting() {
+        assertThrows(IllegalArgumentException.class,
+                () -> service.create("shared", 1L, LocalDate.now(ZoneId.of("Asia/Shanghai")).plusDays(1), "09:00-10:00"));
     }
 }

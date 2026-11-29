@@ -43,7 +43,7 @@
 
 Redis、统一用户表、共享附件、审批历史、业务通知，以及 Java TF-IDF / 余弦相似度检索均属于后续工作，当前启动不需要 Redis 或外部 AI 服务密钥。
 
-M3 使用 `campus_room` 和 `room_booking` 两张新增表，与旧宿舍房间表分开。首次部署 M3 时，在确认目标是本地演示库后运行 `mysql -h 127.0.0.1 -P 3306 -u root -p -D dormitory -e "source database/smartcampus_m3.sql"`；脚本只添加表和三间合成教室，可重复执行，不重建或删除旧表。预约日期使用校园时区 `Asia/Shanghai`，只允许今天至未来 30 天，时段固定为连续一小时的 08:00–09:00 至 21:00–22:00。页面默认显示 4 个时段和 5 条历史，展开后分别在面板内滚动；活动预约占用键由 MySQL 唯一约束保护，取消保留历史记录并释放该时段。
+M3 使用 `campus_room` 和 `room_booking` 两张新增表，与旧宿舍房间表分开。首次部署 M3 时，在确认目标是本地演示库后运行 `mysql -h 127.0.0.1 -P 3306 -u root -p -D dormitory -e "source database/smartcampus_m3.sql"`；脚本只添加表和三间合成教室，可重复执行，不重建或删除旧表。预约日期使用校园时区 `Asia/Shanghai`，只允许今天至未来 30 天，时段固定为连续一小时的 08:00–09:00 至 21:00–22:00。全部 14 个时段默认在面板内滚动，无需展开；预约、取消及其刷新保留当前教室、日期、时段滚动位置和历史展开状态。所有有效预约始终保留在可滚动列表中，清空按钮只隐藏已取消历史。预约按服务端 Session 派生的角色与账号主键标识 `account_id` 归属，允许不同角色使用同名账号；有效预约占用键仍由 MySQL 唯一约束保护，取消保留历史记录并释放该时段。
 
 ## 2. 项目结构与请求链路
 
@@ -161,6 +161,7 @@ SQL 文件的用途与影响：
 | `database/test_data.sql` | `dormitory` | 原中文测试数据；会删除并重建指定测试记录 |
 | `database/permission_tables.sql` | `dormitory` | DROP / 重建原权限表；当前门户无需为导航单独执行此脚本 |
 | `database/smartcampus_m3.sql` | 当前 `-D` 指定库 | 新增 M3 教室和预约表及三间合成教室；可重复执行，不清除旧记录 |
+| `database/m3_booking_owner_migration.sql` | 当前 `-D` 指定库 | 已有 M3 预约归属升级；新增账号标识，仅自动绑定归属唯一的旧记录，不删除或取消预约 |
 
 旧初始化脚本内部写有 `USE`，仅在命令行添加 `-D` 不能把它们自动改为另一个数据库。原脚本包含业务数据覆盖操作，保留用于明确需要重建的旧演示环境；不要与隔离演示脚本混用。M3 增量脚本没有内置目标库，按后端实际连接库通过 `-D` 显式选择。
 
@@ -169,6 +170,14 @@ M3 对已有库使用独立的增量脚本，不要重跑旧宿舍初始化脚�
 ```powershell
 mysql --abort-source-on-error --default-character-set=utf8mb4 -h 127.0.0.1 -P 3306 -u root -p -D dormitory -e "source database/smartcampus_m3.sql"
 ```
+
+已有 M3 数据库升级时，先备份并停止旧后端，再执行以下增量迁移，然后启动更新后的后端；只重跑 `CREATE TABLE IF NOT EXISTS` 不会给已有表增加归属字段。
+
+```powershell
+mysql --abort-source-on-error --default-character-set=utf8mb4 -h 127.0.0.1 -P 3306 -u root -p -D dormitory -e "source database/m3_booking_owner_migration.sql"
+```
+
+迁移不修改预约状态或时段占用。无法从旧用户名唯一确定角色的记录会输出待核对清单；有此类有效预约时，应先按 [M3 归属升级说明](database/m3_booking_owner_migration.md) 逐条核验绑定，不能按用户名批量认领或自动取消。
 
 ### 4.3 配置后端连接
 
@@ -491,9 +500,9 @@ export const listAvailability = params =>
 
 **入口：** `BookingModule.vue`，路由 `/bookings`。目标是查询教学空间的固定时段、预约、取消，并拒绝冲突。
 
-- **已实现：** 按教室和日期查询 14 个连续一小时固定时段（08:00–22:00），创建预约、查看本人预约历史、取消并释放时段。页面初始折叠为 4 个时段和 5 条历史，展开后列表内部滚动。可预约日期为校园今天至未来 30 天；当天已开始的时段仍展示但不可预订。
+- **已实现：** 按教室和日期查询 14 个连续一小时固定时段（08:00–22:00），创建预约、查看本人预约历史、取消并释放时段。时段默认全部渲染并在面板内滚动；所有有效预约保留取消入口，只有历史记录可折叠或清空。连续预约与取消保留当前教室、日期、时段滚动位置及历史展开状态；写入已成功而后续刷新失败时，仍保留本地已确认的记录与占用状态。可预约日期为校园今天至未来 30 天；当天已开始的时段仍展示但不可预订。
 - **并发保护：** `room_booking.occupied_slot` 仅为 `BOOKED` 记录生成占用键，并由 MySQL 唯一约束保护；冲突插入返回业务错误。取消保留 `CANCELLED` 历史行并释放该键。
-- **权限与数据：** 所有预约接口需要登录 Session；预约人从 Session 获取，取消仅能作用于本人仍有效的预约。`campus_room` 和 `room_booking` 与旧宿舍床位表分开，见 `database/smartcampus_m3.sql`。
+- **权限与数据：** 所有预约接口需要登录 Session；`room_booking.account_id` 由 Session 的角色与该角色表中的用户名主键组成，查询和取消均按该标识授权，不能通过请求体覆盖。不同角色同名账号的记录隔离；前端已取消历史的隐藏偏好也按角色及账号隔离，旧缓存不能隐藏有效预约。`campus_room` 和 `room_booking` 与旧宿舍床位表分开，新库见 `database/smartcampus_m3.sql`，已有库见 `database/m3_booking_owner_migration.sql`。
 - **复用建议：** 可参考旧 `DormBuild` / `DormRoom` 的地点查询结构，但床位列、入住人数、宿管楼栋绑定不等于教室预约模型，不应直接套用。
 - **测试范围：** `BookingServiceTest` 覆盖日期窗口、固定时段、房间有效性、唯一键冲突映射和取消归属；`BookingServiceMySqlIntegrationTest` 使用两个并发写入验证真实 MySQL 冲突及取消后重约。`database/m3_test_cases.md` 还列出登录态、双浏览器会话和无效输入的手工验收步骤。
 

@@ -32,6 +32,7 @@ class BookingServiceMySqlIntegrationTest {
     @Test
     void concurrentBookingsHaveOneWinnerAndCancellationReleasesTheSlot() throws Exception {
         String username = "m3-race-" + UUID.randomUUID().toString().substring(0, 8);
+        String accountId = "stu:" + username;
         Long roomId = ((Number) bookingService.listRooms().get(0).get("roomId")).longValue();
         LocalDate date = null;
         String slot = null;
@@ -66,22 +67,22 @@ class BookingServiceMySqlIntegrationTest {
 
             int successes = (first.get(10, TimeUnit.SECONDS) ? 1 : 0) + (second.get(10, TimeUnit.SECONDS) ? 1 : 0);
             assertEquals(1, successes, "MySQL should allow exactly one active booking for the room, date, and slot");
-            List<Map<String, Object>> history = bookingService.listMine(username);
+            List<Map<String, Object>> history = bookingService.listMine(accountId);
             assertEquals(1, history.size());
             Long firstBookingId = ((Number) history.get(0).get("bookingId")).longValue();
 
-            bookingService.cancel(username, firstBookingId);
-            bookingService.create(username, roomId, bookingDate, bookingSlot);
+            bookingService.cancel(accountId, firstBookingId);
+            bookingService.create(accountId, roomId, bookingDate, bookingSlot);
 
             List<Map<String, Object>> statuses = jdbc.queryForList(
-                    "SELECT status FROM room_booking WHERE username = ? ORDER BY booking_id", username);
+                    "SELECT status FROM room_booking WHERE account_id = ? ORDER BY booking_id", accountId);
             assertEquals(2, statuses.size());
             assertEquals("CANCELLED", statuses.get(0).get("status"));
             assertEquals("BOOKED", statuses.get(1).get("status"));
         } finally {
             start.countDown();
             writers.shutdownNow();
-            jdbc.update("UPDATE room_booking SET status = 'CANCELLED', cancelled_at = CURRENT_TIMESTAMP WHERE username = ? AND status = 'BOOKED'", username);
+            jdbc.update("UPDATE room_booking SET status = 'CANCELLED', cancelled_at = CURRENT_TIMESTAMP WHERE account_id = ? AND status = 'BOOKED'", accountId);
         }
     }
 
@@ -90,7 +91,7 @@ class BookingServiceMySqlIntegrationTest {
         ready.countDown();
         start.await();
         try {
-            bookingService.create(username, roomId, date, slot);
+            bookingService.create("stu:" + username, roomId, date, slot);
             return true;
         } catch (IllegalArgumentException conflict) {
             return false;

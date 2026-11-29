@@ -1,7 +1,7 @@
-// M3: Persist cleared booking IDs per account without deleting server history.
-export function bookingVisibilityKey(username) {
-  const owner = typeof username === 'string' ? username.trim() : ''
-  return owner ? `smartcampus:m3:hidden-bookings:${encodeURIComponent(owner)}` : null
+// M3: Only cancelled history may be hidden; scope preferences to the role's account primary key.
+export function bookingVisibilityKey(identity, username) {
+  if (!['stu', 'dormManager', 'admin'].includes(identity) || typeof username !== 'string' || !username.trim()) return null
+  return `smartcampus:m3:hidden-bookings:v2:${encodeURIComponent(identity)}:${encodeURIComponent(username)}`
 }
 
 export function readHiddenBookingIds(storage, key) {
@@ -17,7 +17,9 @@ export function readHiddenBookingIds(storage, key) {
 export function hideBookingIds(storage, key, bookings, existingIds = new Set()) {
   const hiddenIds = new Set(existingIds)
   for (const booking of bookings) {
-    if (booking?.bookingId != null) hiddenIds.add(String(booking.bookingId))
+    if (booking?.bookingId == null) continue
+    if (booking.status === 'CANCELLED') hiddenIds.add(String(booking.bookingId))
+    else hiddenIds.delete(String(booking.bookingId))
   }
   if (key) {
     try { storage.setItem(key, JSON.stringify([...hiddenIds])) } catch { /* Keep the current page usable if storage is unavailable. */ }
@@ -26,5 +28,5 @@ export function hideBookingIds(storage, key, bookings, existingIds = new Set()) 
 }
 
 export function filterVisibleBookings(bookings, hiddenIds) {
-  return bookings.filter(booking => !hiddenIds.has(String(booking.bookingId)))
+  return bookings.filter(booking => booking.status !== 'CANCELLED' || !hiddenIds.has(String(booking.bookingId)))
 }

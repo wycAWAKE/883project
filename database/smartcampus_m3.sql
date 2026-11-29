@@ -12,6 +12,9 @@ CREATE TABLE IF NOT EXISTS campus_room (
 CREATE TABLE IF NOT EXISTS room_booking (
   booking_id BIGINT NOT NULL AUTO_INCREMENT,
   room_id BIGINT NOT NULL,
+  -- Role + the immutable username primary key (for example stu:alice).
+  -- NULL is reserved for unresolved legacy history after the ownership migration.
+  account_id VARCHAR(80) NULL,
   username VARCHAR(50) NOT NULL,
   booking_date DATE NOT NULL,
   time_slot VARCHAR(20) NOT NULL,
@@ -23,7 +26,7 @@ CREATE TABLE IF NOT EXISTS room_booking (
   ) STORED,
   PRIMARY KEY (booking_id),
   UNIQUE KEY uk_room_booking_occupied_slot (occupied_slot),
-  KEY idx_room_booking_owner (username, booking_date),
+  KEY idx_room_booking_account (account_id, booking_date),
   KEY idx_room_booking_room_date (room_id, booking_date),
   CONSTRAINT fk_room_booking_room FOREIGN KEY (room_id) REFERENCES campus_room(room_id),
   CONSTRAINT ck_room_booking_status CHECK (status IN ('BOOKED', 'CANCELLED'))
