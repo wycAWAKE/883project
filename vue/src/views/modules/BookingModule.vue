@@ -12,31 +12,28 @@
         <h2>Find a room</h2>
         <div class="filters">
           <label>Room
-            <select v-model="roomId" @change="loadAvailability">
+            <select v-model="roomId" :disabled="submitting" @change="loadAvailability()">
               <option v-for="room in rooms" :key="room.roomId" :value="String(room.roomId)">{{ room.roomCode }} · {{ room.roomName }}</option>
             </select>
           </label>
           <label>Date
-            <input v-model="date" type="date" :min="today" :max="maxDate" @change="loadAvailability">
+            <input v-model="date" type="date" :min="today" :max="maxDate" :disabled="submitting" @change="loadAvailability()">
           </label>
         </div>
-        <div v-if="loading" class="state">Loading availability…</div>
+        <div v-if="loading && !slots.length" class="state">Loading availability…</div>
         <div v-else-if="!rooms.length" class="state">No rooms are available.</div>
         <div v-else class="slot-list">
-          <div :class="['slots', { expanded: showAllSlots }]" aria-label="Fixed time slots">
-            <div v-for="slot in visibleSlots" :key="slot" class="slot-row">
+          <div ref="slotList" class="slots" role="region" tabindex="0" aria-label="Fixed time slots" :aria-busy="loading">
+            <div v-for="slot in slots" :key="slot" class="slot-row">
             <div><strong>{{ slot }}</strong><span>{{ slotStatus(slot) }}</span></div>
-            <button :disabled="isUnavailable(slot) || submitting" @click="book(slot)" :aria-label="`Book ${slot}`">Book</button>
+            <button :disabled="isUnavailable(slot) || submitting || loading" @click="book(slot)" :aria-label="`Book ${slot}`">Book</button>
             </div>
           </div>
-          <button v-if="slots.length > initialSlotCount" class="expand-toggle" :aria-expanded="showAllSlots" @click="showAllSlots = !showAllSlots">
-            {{ showAllSlots ? 'Show fewer time slots' : `Show all ${slots.length} time slots` }}
-          </button>
         </div>
         <p v-if="feedback" class="notice success" role="status">{{ feedback }}</p>
       </section>
       <section class="my-bookings">
-        <div class="section-title"><h2>My bookings</h2><button class="clear-bookings" title="Clear booking list" aria-label="Clear booking list" :disabled="mineLoading" @click="clearBookingList"><Delete /></button></div>
+        <div class="section-title"><h2>My bookings</h2><button class="clear-bookings" title="Clear cancelled booking history" aria-label="Clear cancelled booking history" :disabled="mineLoading || submitting || !hasCancelledBookings" @click="clearBookingList"><Delete /></button></div>
         <div v-if="!myBookings.length" class="state">You have no bookings yet.</div>
         <div v-else class="booking-list-wrap">
           <ul :class="['booking-list', { expanded: showAllBookings }]">
@@ -46,7 +43,7 @@
               <button v-if="booking.status === 'BOOKED'" class="cancel" :disabled="submitting" @click="cancel(booking.bookingId)">Cancel</button></div>
           </li>
           </ul>
-          <button v-if="myBookings.length > initialBookingCount" class="expand-toggle" :aria-expanded="showAllBookings" @click="showAllBookings = !showAllBookings">
+          <button v-if="hasMoreBookingHistory" class="expand-toggle" :aria-expanded="showAllBookings" @click="showAllBookings = !showAllBookings">
             {{ showAllBookings ? 'Show fewer bookings' : `Show all ${myBookings.length} bookings` }}
           </button>
         </div>
@@ -56,32 +53,37 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { Delete } from '@element-plus/icons-vue'
 import request from '../../utils/request.js'
 import { bookingVisibilityKey, filterVisibleBookings, hideBookingIds, readHiddenBookingIds } from '../../utils/bookingVisibility.js'
 defineProps({ module: { type: Object, required: true } })
-// M3: Keep long lists collapsed by default; expanded lists scroll inside their panels.
-const initialSlotCount = 4, initialBookingCount = 5
+// M3: All time slots and active bookings remain reachable by scrolling their panels.
+const initialBookingCount = 5
 const rooms = ref([]), roomId = ref(''), date = ref(''), slots = ref([]), bookedSlots = ref([]), unavailableSlots = ref([]), myBookings = ref([])
 const loading = ref(false), mineLoading = ref(false), submitting = ref(false), error = ref(''), feedback = ref('')
-const showAllSlots = ref(false), showAllBookings = ref(false)
+const slotList = ref(null), showAllBookings = ref(false)
 // M3: Display the computer's local clock and release the timer when leaving this page.
 const localTime = ref(formatLocalTime())
-let localTimeTimer, bookingRequestVersion = 0
+let localTimeTimer, bookingRequestVersion = 0, availabilityRequestVersion = 0
 const safeLocalStorage = (() => {
   const fallback = { getItem: () => null, setItem: () => {} }
   if (typeof window === 'undefined') return fallback
   try { return window.localStorage } catch { return fallback }
 })()
-const bookingOwner = (() => {
-  try { return JSON.parse((typeof window === 'undefined' ? null : window.sessionStorage.getItem('user')) || '{}').username || '' } catch { return '' }
+const bookingAccount = (() => {
+  try {
+    if (typeof window === 'undefined') return {}
+    return { identity: JSON.parse(window.sessionStorage.getItem('identity') || 'null'), username: JSON.parse(window.sessionStorage.getItem('user') || '{}').username }
+  } catch { return {} }
 })()
-const hiddenBookingsKey = bookingVisibilityKey(bookingOwner)
+const hiddenBookingsKey = bookingVisibilityKey(bookingAccount.identity, bookingAccount.username)
 const hiddenBookingIds = ref(readHiddenBookingIds(safeLocalStorage, hiddenBookingsKey))
-const visibleSlots = computed(() => showAllSlots.value ? slots.value : slots.value.slice(0, initialSlotCount))
-const visibleBookings = computed(() => showAllBookings.value ? myBookings.value : myBookings.value.slice(0, initialBookingCount))
+const collapsedBookings = computed(() => myBookings.value.filter((booking, index) => booking.status === 'BOOKED' || index < initialBookingCount))
+const hasMoreBookingHistory = computed(() => collapsedBookings.value.length < myBookings.value.length)
+const hasCancelledBookings = computed(() => myBookings.value.some(booking => booking.status === 'CANCELLED'))
+const visibleBookings = computed(() => showAllBookings.value ? myBookings.value : collapsedBookings.value)
 function formatLocalTime() {
   const now = new Date()
   const pad = value => String(value).padStart(2, '0')
@@ -109,14 +111,25 @@ async function loadRooms() {
   try { const res = ensureSuccess(await request.get('/bookings/rooms')); rooms.value = res.data || []; roomId.value = rooms.value[0] ? String(rooms.value[0].roomId) : ''; await loadAvailability() }
   catch (e) { error.value = e.response?.data?.msg || e.message || 'Could not load rooms. Please retry.' }
 }
-async function loadAvailability() {
+async function loadAvailability({ preservePosition = false, scrollTop: savedScrollTop } = {}) {
   if (!roomId.value || !date.value) return
+  const version = ++availabilityRequestVersion
+  const scrollTop = savedScrollTop ?? (preservePosition ? slotList.value?.scrollTop || 0 : 0)
   loading.value = true; error.value = ''
-  slots.value = []; bookedSlots.value = []; unavailableSlots.value = []
-  showAllSlots.value = false
-  try { const res = ensureSuccess(await request.get('/bookings/availability', { params: { roomId: roomId.value, date: date.value } })); slots.value = res.data.timeSlots; bookedSlots.value = res.data.bookedSlots; unavailableSlots.value = res.data.unavailableSlots || [] }
-  catch (e) { error.value = e.response?.data?.msg || e.message || 'Could not load availability. Please retry.' }
-  finally { loading.value = false }
+  if (!preservePosition) { slots.value = []; bookedSlots.value = []; unavailableSlots.value = [] }
+  try {
+    const res = ensureSuccess(await request.get('/bookings/availability', { params: { roomId: roomId.value, date: date.value } }))
+    if (version !== availabilityRequestVersion) return
+    slots.value = res.data.timeSlots; bookedSlots.value = res.data.bookedSlots; unavailableSlots.value = res.data.unavailableSlots || []
+  } catch (e) {
+    if (version === availabilityRequestVersion) error.value = e.response?.data?.msg || e.message || 'Could not load availability. Please retry.'
+  } finally {
+    if (version === availabilityRequestVersion) {
+      loading.value = false
+      await nextTick()
+      if (version === availabilityRequestVersion && slotList.value) slotList.value.scrollTop = scrollTop
+    }
+  }
 }
 async function loadMine() {
   const version = ++bookingRequestVersion
@@ -135,32 +148,58 @@ async function loadMine() {
         ? Number(b.bookingId) - Number(a.bookingId)
         : createdDifference
     })
-    if (myBookings.value.length <= initialBookingCount) showAllBookings.value = false
   } catch (e) {
     if (version === bookingRequestVersion) error.value = e.response?.data?.msg || e.message || 'Could not load your bookings.'
   } finally {
     if (version === bookingRequestVersion) mineLoading.value = false
   }
 }
-// M3: Hide existing rows across reloads while preserving server-side booking history.
+// M3: Clear cancelled history only; active bookings must retain their Cancel action.
 function clearBookingList() {
-  if (mineLoading.value) return
+  if (mineLoading.value || submitting.value || !hasCancelledBookings.value) return
   bookingRequestVersion += 1
   hiddenBookingIds.value = hideBookingIds(safeLocalStorage, hiddenBookingsKey, myBookings.value, hiddenBookingIds.value)
-  myBookings.value = []
+  myBookings.value = filterVisibleBookings(myBookings.value, hiddenBookingIds.value)
   mineLoading.value = false
   showAllBookings.value = false
+  feedback.value = 'Cancelled booking history cleared.'
 }
 async function book(timeSlot) {
-  submitting.value = true; error.value = ''; feedback.value = ''
-  try { ensureSuccess(await request.post('/bookings', { roomId: roomId.value, date: date.value, timeSlot })); feedback.value = 'Booking confirmed.'; await Promise.all([loadAvailability(), loadMine()]) }
-  catch (e) { await loadAvailability(); error.value = e.response?.data?.msg || e.message || 'Booking failed. Refresh availability and try again.' }
+  if (submitting.value || loading.value || isUnavailable(timeSlot)) return
+  const scrollTop = slotList.value?.scrollTop || 0
+  submitting.value = true; error.value = ''
+  try {
+    const res = ensureSuccess(await request.post('/bookings', { roomId: roomId.value, date: date.value, timeSlot }))
+    // Keep the confirmed booking cancellable even if the subsequent GET fails.
+    myBookings.value = [res.data, ...myBookings.value.filter(booking => String(booking.bookingId) !== String(res.data.bookingId))]
+    bookedSlots.value = [...bookedSlots.value.filter(booking => (booking.time_slot || booking.timeSlot) !== timeSlot), { timeSlot }]
+    feedback.value = 'Booking confirmed.'
+    await Promise.all([loadAvailability({ preservePosition: true, scrollTop }), loadMine()])
+  } catch (e) {
+    feedback.value = ''
+    await Promise.all([loadAvailability({ preservePosition: true, scrollTop }), loadMine()])
+    error.value = e.response?.data?.msg || e.message || 'Booking failed. Refresh availability and try again.'
+  }
   finally { submitting.value = false }
 }
 async function cancel(bookingId) {
-  submitting.value = true; error.value = ''; feedback.value = ''
-  try { ensureSuccess(await request.post(`/bookings/${bookingId}/cancel`)); feedback.value = 'Booking cancelled and the slot released.'; await Promise.all([loadAvailability(), loadMine()]) }
-  catch (e) { error.value = e.response?.data?.msg || e.message || 'Cancellation failed. Please refresh and retry.' }
+  if (submitting.value) return
+  const scrollTop = slotList.value?.scrollTop || 0
+  const booking = myBookings.value.find(item => item.bookingId === bookingId)
+  submitting.value = true; error.value = ''
+  try {
+    ensureSuccess(await request.post(`/bookings/${bookingId}/cancel`))
+    myBookings.value = filterVisibleBookings(myBookings.value.map(item => item.bookingId === bookingId ? { ...item, status: 'CANCELLED' } : item), hiddenBookingIds.value)
+    if (booking && String(booking.roomId) === roomId.value && formatDate(booking.date) === date.value) {
+      bookedSlots.value = bookedSlots.value.filter(item => (item.time_slot || item.timeSlot) !== booking.timeSlot)
+    }
+    feedback.value = 'Booking cancelled and the slot released.'
+    await Promise.all([loadAvailability({ preservePosition: true, scrollTop }), loadMine()])
+  } catch (e) {
+    feedback.value = ''
+    await Promise.all([loadAvailability({ preservePosition: true, scrollTop }), loadMine()])
+    error.value = e.response?.data?.msg || e.message || 'Cancellation failed. Please refresh and retry.'
+  }
   finally { submitting.value = false }
 }
 onMounted(() => { loadRooms(); loadMine(); localTimeTimer = window.setInterval(() => { localTime.value = formatLocalTime() }, 1000) })
@@ -168,7 +207,7 @@ onUnmounted(() => window.clearInterval(localTimeTimer))
 </script>
 
 <style scoped>
-/* M3: Pin the booking workspace to the viewport and scroll only within expanded lists. */
+/* M3: Keep the booking workspace in view and scroll long lists inside their panels. */
 .booking-page{height:100%;min-height:0;max-width:1200px;margin:0 auto;padding:24px 32px;color:#1e2938;display:flex;flex-direction:column;overflow:hidden}
 .back-link{flex:0 0 auto;color:#526c88;text-decoration:none;font-size:13px}
 .heading{flex:0 0 auto;display:flex;align-items:end;justify-content:space-between;margin:18px 0 18px}

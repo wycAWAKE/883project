@@ -10,20 +10,34 @@ function storage() {
   }
 }
 
-test('cleared booking history stays hidden after reload while a new booking remains visible', () => {
+test('clearing cancelled history never hides active bookings, before or after a reload', () => {
   const cache = storage()
-  const key = bookingVisibilityKey('Student 1')
-  const history = [{ bookingId: 12 }, { bookingId: 11 }]
-  const hidden = hideBookingIds(cache, key, history)
+  const key = bookingVisibilityKey('stu', 'Student 1')
+  const history = [
+    { bookingId: 14, status: 'BOOKED' },
+    { bookingId: 13, status: 'CANCELLED' },
+    { bookingId: 12, status: 'BOOKED' },
+    { bookingId: 11, status: 'CANCELLED' },
+  ]
+  const hidden = hideBookingIds(cache, key, history, new Set(['12', '13']))
 
-  assert.deepEqual([...readHiddenBookingIds(cache, key)], ['12', '11'])
-  assert.deepEqual(filterVisibleBookings([...history, { bookingId: 13 }], hidden), [{ bookingId: 13 }])
+  assert.deepEqual([...readHiddenBookingIds(cache, key)], ['13', '11'])
+  assert.deepEqual(filterVisibleBookings(history, hidden), [history[0], history[2]])
+  assert.deepEqual(filterVisibleBookings(history, readHiddenBookingIds(cache, key)), [history[0], history[2]])
 })
 
-test('hidden booking IDs are isolated by account and malformed storage is ignored', () => {
-  assert.notEqual(bookingVisibilityKey('student1'), bookingVisibilityKey('student2'))
+test('visibility preferences are isolated by role and account primary key', () => {
+  assert.notEqual(bookingVisibilityKey('stu', 'student1'), bookingVisibilityKey('stu', 'student2'))
+  assert.notEqual(bookingVisibilityKey('stu', 'alex'), bookingVisibilityKey('admin', 'alex'))
+  assert.equal(bookingVisibilityKey('unknown', 'alex'), null)
+  assert.equal(bookingVisibilityKey('stu', '   '), null)
+})
+
+test('an earlier hidden ID can never hide an active booking and malformed storage is ignored', () => {
   const brokenStorage = { getItem: () => '{bad json', setItem: () => { throw new Error('storage unavailable') } }
-  const key = bookingVisibilityKey('student1')
+  const key = bookingVisibilityKey('stu', 'student1')
   assert.deepEqual([...readHiddenBookingIds(brokenStorage, key)], [])
-  assert.deepEqual([...hideBookingIds(brokenStorage, key, [{ bookingId: 1 }])], ['1'])
+  assert.deepEqual([...hideBookingIds(brokenStorage, key, [{ bookingId: 1, status: 'BOOKED' }])], [])
+  const staleHiddenIds = new Set(['1'])
+  assert.deepEqual(filterVisibleBookings([{ bookingId: 1, status: 'BOOKED' }], staleHiddenIds), [{ bookingId: 1, status: 'BOOKED' }])
 })
