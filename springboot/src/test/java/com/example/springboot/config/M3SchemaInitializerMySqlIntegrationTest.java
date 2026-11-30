@@ -75,7 +75,7 @@ class M3SchemaInitializerMySqlIntegrationTest {
 
     @Test
     void classpathContainsBothReadableSqlResources() throws Exception {
-        for (String script : new String[]{"smartcampus_m3.sql", "m3_booking_owner_migration.sql"}) {
+        for (String script : new String[]{"smartcampus_m3.sql", "m3_booking_owner_migration.sql", "m3_booking_enhancements_migration.sql", "m3_seat_lifecycle_migration.sql"}) {
             ClassPathResource resource = new ClassPathResource("db/m3/" + script);
             assertTrue(resource.exists(), "Missing packaged SQL resource: " + resource.getPath());
             try (InputStream input = resource.getInputStream()) {
@@ -326,7 +326,7 @@ class M3SchemaInitializerMySqlIntegrationTest {
             assertOwnerSchemaAndVersion();
             assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM campus_room", Integer.class));
             assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM room_booking", Integer.class));
-            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM m3_schema_history", Integer.class));
+            assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM m3_schema_history", Integer.class));
         } finally {
             start.countDown();
             starters.shutdownNow();

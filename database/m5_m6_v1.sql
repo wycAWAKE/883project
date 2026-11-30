@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS sc_history (
  INDEX idx_history_app (application_id,created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 CREATE TABLE IF NOT EXISTS sc_notification (
- id VARCHAR(36) PRIMARY KEY, user_id VARCHAR(80) COLLATE utf8mb4_bin NOT NULL, application_id VARCHAR(36) NOT NULL,
+ id VARCHAR(36) PRIMARY KEY, user_id VARCHAR(80) COLLATE utf8mb4_bin NOT NULL, application_id VARCHAR(36) NULL,
  title VARCHAR(150) NOT NULL, content VARCHAR(1500) NOT NULL, is_read BOOLEAN NOT NULL, created_at TIMESTAMP(6) NOT NULL, FOREIGN KEY (application_id) REFERENCES sc_application(id),
  INDEX idx_notice_owner (user_id,is_read,created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

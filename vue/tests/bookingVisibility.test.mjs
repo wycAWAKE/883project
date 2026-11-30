@@ -10,20 +10,22 @@ function storage() {
   }
 }
 
-test('clearing cancelled history never hides active bookings, before or after a reload', () => {
+test('clearing history hides completed, no-show, and cancelled records while keeping active lifecycle bookings visible', () => {
   const cache = storage()
   const key = bookingVisibilityKey('stu', 'Student 1')
   const history = [
+    { bookingId: 16, status: 'TEMP_LEAVE' },
+    { bookingId: 15, status: 'CHECKED_IN' },
     { bookingId: 14, status: 'BOOKED' },
     { bookingId: 13, status: 'CANCELLED' },
-    { bookingId: 12, status: 'BOOKED' },
-    { bookingId: 11, status: 'CANCELLED' },
+    { bookingId: 12, status: 'NO_SHOW' },
+    { bookingId: 11, status: 'COMPLETED' },
   ]
-  const hidden = hideBookingIds(cache, key, history, new Set(['12', '13']))
+  const hidden = hideBookingIds(cache, key, history, new Set(['14', '15', '13']))
 
-  assert.deepEqual([...readHiddenBookingIds(cache, key)], ['13', '11'])
-  assert.deepEqual(filterVisibleBookings(history, hidden), [history[0], history[2]])
-  assert.deepEqual(filterVisibleBookings(history, readHiddenBookingIds(cache, key)), [history[0], history[2]])
+  assert.deepEqual([...readHiddenBookingIds(cache, key)], ['13', '12', '11'])
+  assert.deepEqual(filterVisibleBookings(history, hidden), [history[0], history[1], history[2]])
+  assert.deepEqual(filterVisibleBookings(history, readHiddenBookingIds(cache, key)), [history[0], history[1], history[2]])
 })
 
 test('visibility preferences are isolated by role and account primary key', () => {
