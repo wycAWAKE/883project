@@ -33,6 +33,10 @@ class M3SchemaInitializerConfigurationTest {
         }
         assertThat(M3SchemaInitializer.normalizeGenerationExpression("_utf8mb4'a b(c)''D'"))
                 .isEqualTo("'a b(c)''D'");
+        String seatExpression = "(case when (`status` in (_utf8mb4'BOOKED',_utf8mb4'CHECKED_IN',_utf8mb4'TEMP_LEAVE')) then "
+                + "concat(`room_id`,_utf8mb4':',coalesce(`seat_id`,0),_utf8mb4':',`booking_date`,_utf8mb4':',`time_slot`) else NULL end)";
+        assertThat(M3SchemaInitializer.normalizeGenerationExpression(seatExpression))
+                .isEqualTo("casewhenstatusin'BOOKED','CHECKED_IN','TEMP_LEAVE'thenconcatroom_id,':',coalesceseat_id,0,':',booking_date,':',time_slotelsenullend");
     }
 
     @Test

@@ -120,6 +120,8 @@
                 <includes>
                     <include>smartcampus_m3.sql</include>
                     <include>m3_booking_owner_migration.sql</include>
+                    <include>m3_booking_enhancements_migration.sql</include>
+                    <include>m3_seat_lifecycle_migration.sql</include>
                 </includes>
             </resource>
         </resources>

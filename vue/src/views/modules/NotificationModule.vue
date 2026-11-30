@@ -8,7 +8,7 @@
       <div class="notice-toolbar"><p><strong>{{ unread }}</strong> unread notifications</p><label class="check-label"><input v-model="onlyUnread" type="checkbox" @change="page = 1; loadNotices()">Unread only</label><button :disabled="busy || !unread" @click="readAll">Mark all as read</button><button :disabled="busy" @click="loadNotices">Refresh</button></div>
       <p v-if="user.role === 'STAFF'" class="muted">These notifications belong to your own account. Open Document Applications to review student requests.</p>
       <p v-if="busy" role="status">Updating notifications…</p>
-      <ol class="notice-list"><li v-for="notice in notices" :key="notice.id" :class="{ unread: !notice.isRead }"><div><span v-if="!notice.isRead" class="unread-label">Unread</span><h2>{{ notice.title }}</h2><p class="preserve">{{ notice.content }}</p><time>{{ dateLabel(notice.createdAt) }}</time></div><div class="notice-actions"><button class="text-link" :disabled="busy" @click="openNotice(notice)">View application</button><button v-if="!notice.isRead" :disabled="busy" @click="readOne(notice)">Mark as read</button></div></li></ol>
+      <ol class="notice-list"><li v-for="notice in notices" :key="notice.id" :class="{ unread: !notice.isRead }"><div><span v-if="!notice.isRead" class="unread-label">Unread</span><h2>{{ notice.title }}</h2><p class="preserve">{{ notice.content }}</p><time>{{ dateLabel(notice.createdAt) }}</time></div><div class="notice-actions"><button v-if="notice.applicationId" class="text-link" :disabled="busy" @click="openNotice(notice)">View application</button><RouterLink v-else to="/bookings" class="text-link">Open Room Booking</RouterLink><button v-if="!notice.isRead" :disabled="busy" @click="readOne(notice)">Mark as read</button></div></li></ol>
       <p v-if="!notices.length" class="empty">{{ onlyUnread ? 'You have no unread notifications.' : 'No notifications yet. Application updates will appear here.' }}</p>
       <nav class="pagination" aria-label="Notification pages"><button :disabled="page <= 1 || busy" @click="page--; loadNotices()">Previous</button><span>Page {{ page }} · {{ total }} notifications</span><button :disabled="page * 10 >= total || busy" @click="page++; loadNotices()">Next</button></nav>
     </template>
@@ -51,6 +51,7 @@ async function readAll() {
   try { await api.markAllNotificationsRead(); await loadNotices() } catch (e) { error.value = e.message } finally { busy.value = false }
 }
 async function openNotice(notice) {
+  if (!notice?.applicationId) return
   detailOpen.value = true; detailBusy.value = true; detailError.value = ''; detail.value = null
   try { detail.value = await api.applicationDetail(notice.applicationId); await api.markNotificationRead(notice.id); await loadNotices() }
   catch (e) { detailError.value = e.message }
